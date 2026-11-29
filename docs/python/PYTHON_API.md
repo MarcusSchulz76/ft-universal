@@ -1,19 +1,17 @@
 # Python API
 
-> Stand: 29. November 2026. Abgeglichen mit den Python-Quellen und Skripten aus dem bereitgestellten Archiv. **Nicht** gegen laufende Hardware getestet. `pyproject.toml` und `tests/` waren nicht im Archiv enthalten; Installations- und Testbefehle müssen daher im vollständigen Repository geprüft werden.
+## Overview
 
-## Überblick
+The project provides two distinct ways to communicate with fischertechnik hardware:
 
-Das Projekt bietet zwei getrennte Wege zur Kommunikation mit fischertechnik-Hardware:
+- **DFTP / Arduino:** `DorfmadeSerialTransport` → `DftpProtocol` → `DftpUniversalInterface`. The Arduino handles the timing-sensitive control of the Universal Interface.
+- **Knobloch / USB (legacy):** `KnoblochUsbTransport` → `KnoblochProtocol` → `KnoblochUniversalInterface` for the Robo Interface or Robo Connect Box.
 
-- **DFTP / Arduino:** `DorfmadeSerialTransport` → `DftpProtocol` → `DftpUniversalInterface`. Der Arduino übernimmt die zeitkritische Steuerung des Universal Interface.
-- **Knobloch / USB (Legacy):** `KnoblochUsbTransport` → `KnoblochProtocol` → `KnoblochUniversalInterface` für Robo Interface bzw. Robo Connect Box.
+Both transport implementations follow the `Transport` abstraction, which defines `open()`, `close()`, `write(data)`, and `read(size)`. The protocols are **not interchangeable**: DFTP uses the serial transport, while Knobloch uses USB.
 
-Die Transportklassen implementieren `Transport` mit `open()`, `close()`, `write(data)` und `read(size)`. Die Protokolle sind **nicht** austauschbar: DFTP gehört zum Serial-Transport, Knobloch zum USB-Transport.
+## Installation and connection
 
-## Installation und Anschluss
-
-Mit Python 3 (bisher Python 3.13 genutzt) im vollständigen Projektverzeichnis:
+From the full project root, using Python 3 (Python 3.13 has been used during development):
 
 ```bash
 python3 -m venv .venv
@@ -21,11 +19,11 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
-Der letzte Befehl setzt die passende Paketkonfiguration im vollständigen Repository voraus. Der DFTP-Transport verwendet `pyserial`, der Knobloch-Transport `pyusb`. Für Tests gegebenenfalls die Projekt-Entwicklungsabhängigkeiten installieren. Den tatsächlichen Geräteport prüfen (Mac beispielsweise `/dev/cu.usbserial-*`, Raspberry Pi `/dev/ttyUSB0` oder `/dev/ttyACM0`).
+The editable installation requires the packaging configuration in the full repository. DFTP uses `pyserial`; the Knobloch transport uses `pyusb`. Install the project's development dependencies before running tests. Check your actual serial device path (for example, `/dev/cu.usbserial-*` on macOS, or `/dev/ttyUSB0` and `/dev/ttyACM0` on Raspberry Pi).
 
-`DorfmadeSerialTransport(port, baudrate=115200)` öffnet die Verbindung mit `timeout=1`, `write_timeout=1`, wartet nach dem Öffnen zwei Sekunden auf einen möglichen Arduino-Reset und leert den Eingabepuffer. Beide konkreten Transporte sind als Kontextmanager verwendbar.
+`DorfmadeSerialTransport(port, baudrate=115200)` opens the serial connection with a one-second read timeout and a one-second write timeout. It waits two seconds for a possible Arduino reset and clears the input buffer. Both concrete transports support context-manager usage.
 
-## Einstieg mit DFTP
+## Getting started with DFTP
 
 ```python
 from fischertechnik.interface.dftp_universal_interface import DftpUniversalInterface
@@ -33,7 +31,7 @@ from fischertechnik.protocol.dorfmade.dftp_protocol import DftpProtocol
 from fischertechnik.sensor.analog_channel import AnalogChannel
 from fischertechnik.transport.dorfmade_serial_transport import DorfmadeSerialTransport
 
-PORT = "/dev/cu.usbserial-140"  # anpassen
+PORT = "/dev/cu.usbserial-140"  # Replace with your actual device path
 
 with DorfmadeSerialTransport(PORT) as transport:
     protocol = DftpProtocol(transport)
@@ -43,57 +41,57 @@ with DorfmadeSerialTransport(PORT) as transport:
     interface.start()
     try:
         print("I1:", interface.read_digital(1))
-        print("EX (Rohwert):", interface.read_analog(AnalogChannel.EX))
+        print("EX (raw):", interface.read_analog(AnalogChannel.EX))
         interface.motor(1).forward(50)
-        # Bewegung nur mit beaufsichtigter, sicherer Mechanik ausführen.
+        # Operate moving mechanisms only under appropriate supervision.
     finally:
         interface.stop()
 ```
 
-`start()` sendet zuerst PING und STOP_ALL und startet anschließend einen Heartbeat-Thread (PING ungefähr alle 500 ms). `stop()` beendet den Thread und versucht STOP_ALL. Bei einem Verbindungsfehler kann das Abschalten fehlschlagen: Motorstrom bei Gefahr separat unterbrechen. `start()` darf nicht erneut bei laufendem Interface aufgerufen werden.
+`start()` sends PING and STOP_ALL, then starts a heartbeat thread that sends PING approximately every 500 ms. `stop()` stops the thread and attempts STOP_ALL. A connection error may prevent an emergency stop; disconnect motor power separately when necessary. Do not call `start()` again while the interface is running.
 
-## DftpProtocol – Low-Level-API
+## `DftpProtocol` — low-level API
 
-| Methode | Ergebnis / Hinweise |
+| Method | Return value / behavior |
 |---|---|
-| `ping(payload=b"")` | Antwortdaten als `bytes` |
-| `get_info()` | `DftpDeviceInfo` mit Protokoll-/Firmwareversion, Interface-Typ und Hardwarekapazitäten |
-| `write_outputs(outputs)` | Ausgangsbyte `0…255`; keine Rückgabedaten |
-| `exchange(outputs)` | Sendet Ausgangsbyte, liefert Eingangsbyte als `int` |
-| `read_inputs()` | Digitale Eingänge als Bitmaske `int` |
-| `read_analog_x()` / `read_analog_y()` | Vorzeichenbehafteter 32-Bit-Rohwert (`int`), in der bisherigen Dokumentation als µs beschrieben |
-| `set_motor(motor, direction, speed=100)` | Motor `1…4`; Richtung `0=STOP`, `1=FORWARD`, `2=BACKWARD`; Geschwindigkeit nur `0, 25, 50, 75, 100` |
-| `execute_sequence(sequence, repeats, interval_us)` | `sequence` von 1 bis 128 Bytes, Wiederholungen `1…0xFFFFFFFF`, Intervall mindestens `2000` µs |
-| `sequence_status()` | `DftpSequenceStatus` mit `running` und `executed_steps` |
-| `stop_sequence()` | Stoppt Sequencer |
-| `stop_all()` | STOP_ALL-Befehl |
+| `ping(payload=b"")` | Returns response payload as `bytes` |
+| `get_info()` | Returns `DftpDeviceInfo` containing protocol/firmware versions, interface type, and hardware capacities |
+| `write_outputs(outputs)` | Writes an output byte (`0…255`); no response payload |
+| `exchange(outputs)` | Writes an output byte and returns the digital input byte as `int` |
+| `read_inputs()` | Returns the digital input bitmask as `int` |
+| `read_analog_x()` / `read_analog_y()` | Returns a signed 32-bit raw reading (`int`); earlier documentation describes this as µs |
+| `set_motor(motor, direction, speed=100)` | Motor `1…4`; direction `0=STOP`, `1=FORWARD`, `2=BACKWARD`; permitted speeds: `0, 25, 50, 75, 100` |
+| `execute_sequence(sequence, repeats, interval_us)` | Sequence of 1–128 bytes; repetitions `1…0xFFFFFFFF`; minimum interval `2000` µs |
+| `sequence_status()` | Returns `DftpSequenceStatus` with `running` and `executed_steps` |
+| `stop_sequence()` | Stops the sequence controller |
+| `stop_all()` | Sends STOP_ALL |
 
-Die `DftpProtocol`-Instanz verwaltet die Request-ID und sperrt jeweils die gesamte Anfrage inklusive Antwort. Das Paketformat wird in `DftpPacket` codiert/decodiert; Antworten werden anhand Response-Bit, Request-ID, Kommando und Status geprüft. **Bewegungsbefehle werden bei mehrdeutiger Antwort nicht automatisch wiederholt.**
+`DftpProtocol` manages request IDs and locks each complete request/response transaction. `DftpPacket` encodes and decodes packets; responses are validated for response flag, request ID, command, status, and CRC. **Motion commands are not automatically retried after an ambiguous response.**
 
-## DftpUniversalInterface – High-Level-API
+## `DftpUniversalInterface` — high-level API
 
-| Methode | Ergebnis / Verhalten |
+| Method | Return value / behavior |
 |---|---|
-| `start()` / `stop()` | Verbindung initialisieren bzw. Heartbeat und Motoren stoppen |
-| `motor(number)` | `Motor` für M1–M4 (Nummern `1…4`) |
-| `set_motor(number, direction, speed=100)` | Motor ansteuern; nur freigegebene Geschwindigkeitsstufen |
-| `stop_all()` | Alle Motoren stoppen |
-| `read_digital(number)` | `bool` für Eingänge `1…8` |
-| `read_analog(channel)` | `int` für `AnalogChannel.EX` oder `.EY` |
-| `execute_sequence(sequence, repeat=1, interval_us=2500)` | Sequenz ausführen; Parametername hier **`repeat`**, beim Protokoll **`repeats`** |
-| `sequence_status()` | `DftpSequenceStatus` |
-| `stop_sequence()` | Sequenz anhalten |
+| `start()` / `stop()` | Initialize the interface, or stop the heartbeat and motors |
+| `motor(number)` | Returns a `Motor` for M1–M4 (`1…4`) |
+| `set_motor(number, direction, speed=100)` | Controls a motor using one of the supported speed levels |
+| `stop_all()` | Stops all motors |
+| `read_digital(number)` | Returns `bool` for digital input `1…8` |
+| `read_analog(channel)` | Returns a raw `int` for `AnalogChannel.EX` or `AnalogChannel.EY` |
+| `execute_sequence(sequence, repeat=1, interval_us=2500)` | Starts a sequence; note **`repeat`** here versus **`repeats`** at protocol level |
+| `sequence_status()` | Returns `DftpSequenceStatus` |
+| `stop_sequence()` | Stops the sequence controller |
 
-Für die Analogkanäle gelten `AnalogChannel.EX = 1`, `AnalogChannel.EY = 2`. Die analogen Werte sind **Rohwerte**: Eine Umrechnung in physikalische Größen erfordert Sensorkalibrierung.
+The analog channel enumeration uses `AnalogChannel.EX = 1` and `AnalogChannel.EY = 2`. Analog values are **raw measurements**; converting them to physical quantities requires sensor-specific calibration.
 
-### Motor- und Sensorklassen
+### Motor and sensor classes
 
-- `Motor.forward(speed=100)`, `backward(speed=100)`, `stop()`, `get_direction()`; `MotorDirection` kennt `STOP`, `FORWARD`, `BACKWARD`.
-- `DigitalInput(interface, number).read()` delegiert an `interface.read_digital(number)`.
-- `AnalogInput(interface, channel).read()` delegiert an `interface.read_analog(channel)`.
-- `TemperatureSensor(analog_input, r0=1500.0, beta=3900.0, t0=25.0)` bietet `read_raw()`, `read_resistance()` und `read()` in °C. **Experimentell:** Die Widerstandsumrechnung `raw * 5000 / 1023` ist im Code ausdrücklich als vorläufige Annahme gekennzeichnet; nicht als kalibrierte Temperaturmessung verwenden.
+- `Motor.forward(speed=100)`, `backward(speed=100)`, `stop()`, and `get_direction()`; `MotorDirection` defines `STOP`, `FORWARD`, and `BACKWARD`.
+- `DigitalInput(interface, number).read()` delegates to `interface.read_digital(number)`.
+- `AnalogInput(interface, channel).read()` delegates to `interface.read_analog(channel)`.
+- `TemperatureSensor(analog_input, r0=1500.0, beta=3900.0, t0=25.0)` provides `read_raw()`, `read_resistance()`, and `read()` in °C. **Experimental:** its resistance conversion (`raw * 5000 / 1023`) is explicitly a provisional assumption, not calibrated temperature measurement.
 
-Beispiel für einen digitalen Sensor:
+Example digital input:
 
 ```python
 from fischertechnik.sensor.digital_input import DigitalInput
@@ -102,9 +100,9 @@ sensor = DigitalInput(interface, 1)
 print(sensor.read())
 ```
 
-Für DFTP existieren aktuell **keine** `interface.digital()`- oder `interface.analog()`-Fabrikmethoden; diese gibt es in der separaten Legacy-Klasse `KnoblochUniversalInterface`.
+The DFTP interface currently has **no** `interface.digital()` or `interface.analog()` factory methods. Those belong to the separate legacy `KnoblochUniversalInterface`.
 
-## Sequencer
+## Sequence controller
 
 ```python
 import time
@@ -118,29 +116,29 @@ while interface.sequence_status().running:
 interface.stop_all()
 ```
 
-Diese Phasenfolge ist nur für entsprechend verdrahtete Schrittmotoren geeignet. Das Interface muss bereits gestartet sein. Während einer laufenden Sequenz keine konkurrierenden Motorkommandos senden. Das Skript `scripts/dftp_sequence_demo.py` nutzt stattdessen die Low-Level-Methode `protocol.execute_sequence(..., repeats=..., interval_us=...)`.
+Use these phases only with a suitably wired stepper motor. The interface must already be started. Avoid issuing competing motor commands while a sequence runs. `scripts/dftp_sequence_demo.py` instead calls the low-level method `protocol.execute_sequence(..., repeats=..., interval_us=...)`.
 
-## Legacy: Knobloch USB
+## Legacy Knobloch USB support
 
-`KnoblochUsbTransport(DeviceType.ROBO_CONNECT_BOX)` bzw. `DeviceType.ROBO_INTERFACE` öffnet ein USB-Gerät mit Vendor-ID `0x146A` und Product-ID `0x0004` bzw. `0x0001`. `KnoblochProtocol` bietet `exchange(outputs=0)` und `stop_all()`. `KnoblochUniversalInterface` enthält `start()`, `stop()`, `motor()`, `analog()`, `digital()`, `set_motor()`, `stop_all()`, `read_digital()`, `read_analog()` und `set_outputs()`.
+`KnoblochUsbTransport(DeviceType.ROBO_CONNECT_BOX)` and `DeviceType.ROBO_INTERFACE` open USB devices with vendor ID `0x146A` and product IDs `0x0004` and `0x0001`, respectively. `KnoblochProtocol` provides `exchange(outputs=0)` and `stop_all()`. `KnoblochUniversalInterface` exposes `start()`, `stop()`, `motor()`, `analog()`, `digital()`, `set_motor()`, `stop_all()`, `read_digital()`, `read_analog()`, and `set_outputs()`.
 
-Die Legacy-Implementierung verwendet ein anderes Protokoll und hat andere Laufzeitsemantik als DFTP. Beispiele und Verdrahtung nicht ungeprüft zwischen beiden Varianten übertragen.
+The legacy implementation uses a different protocol and has different runtime behavior. Do not assume that DFTP examples or wiring can be transferred unchanged.
 
-## Modelle und Beispiele
+## Models and examples
 
-Im Archiv liegen die Modelle `TrafficLight`, `ToolMachine`, `AerialRotor` und `TowerOfHanoi` unter `fischertechnik.models`. Sie bekommen jeweils ein `DftpUniversalInterface` injiziert. Die Programme in `models/*/main.py` zeigen den Start über Serial-Transport, Protokoll und Interface. Im `scripts/`-Verzeichnis befinden sich unter anderem DFTP-Demos für PING/Motoren, PWM/Analogmessung, Sequenzen und EX/EY-Kalibrierung.
+The supplied archive contains `TrafficLight`, `ToolMachine`, `AerialRotor`, and `TowerOfHanoi` under `fischertechnik.models`. Each accepts a `DftpUniversalInterface` instance. Their `models/*/main.py` programs show startup using the serial transport, protocol, and interface. The `scripts/` directory also contains DFTP examples for PING/motors, PWM/analog measurements, sequences, and EX/EY calibration.
 
-`TowerOfHanoi` besitzt derzeit unter anderem `initialize()`, `teach_in()`, Bewegungsmethoden, `save_position()` und `run()`. Das ist eine **Modellanwendung in Entwicklung**, keine abgeschlossene allgemeine Positionierungs-API.
+`TowerOfHanoi` currently provides methods including `initialize()`, `teach_in()`, movement operations, `save_position()`, and `run()`. This is a **model application under development**, not a finalized general-purpose positioning API.
 
-## Fehlerbehandlung und Einschränkungen
+## Error handling and limitations
 
-- Die Serial-Verbindung hat derzeit einen Lese- und Schreibtimeout von jeweils einer Sekunde; `_read_exact()` sammelt unvollständige Antworten bis zur erwarteten Länge.
-- Im Protokoll werden Request-ID, Kommando, Status und CRC geprüft. Ein fehlgeschlagener Schreibvorgang kann Host- und Hardwarezustand auseinanderlaufen lassen.
-- Der Heartbeat-Thread merkt sich Verbindungsfehler. Lifecycle-Aufrufe (`start`/`stop`) sind derzeit nicht ausdrücklich gegen gleichzeitige Aufrufe abgesichert.
-- `DftpUniversalInterface` enthält im geprüften Stand **eine doppelte Definition von `_check_running()`** (eine davon verschachtelt in `stop()`). Das sollte im Quellcode bereinigt werden; wir dokumentieren die tatsächlich wirksame Klassenmethode.
-- In `TemperatureSensor` ist die Widerstandsumrechnung nur eine vorläufige Näherung.
-- Vor unbeaufsichtigter Mechaniknutzung sind Not-Halt, Endanschläge, Watchdog-Verhalten und Fehlerfälle praktisch zu testen.
+- The serial transport currently uses one-second read and write timeouts. `_read_exact()` accumulates partial responses until the expected number of bytes is received.
+- The protocol validates the request ID, command, status, and CRC. A failed write operation may leave the host and hardware in inconsistent states.
+- The heartbeat thread records connection errors. Concurrent calls to lifecycle methods (`start()` / `stop()`) are not explicitly protected.
+- In the archive reviewed, `DftpUniversalInterface` contains **two definitions of `_check_running()`**: one nested inside `stop()` and one class-level method. The nested function is not the active method. Verify your latest local version before removing anything.
+- `TemperatureSensor` uses a provisional resistance conversion.
+- Before unattended operation, test emergency stops, travel limits, watchdog behavior, and error scenarios on the actual hardware.
 
-## Dokumentationsabgleich
+## Documentation verification status
 
-Diese Fassung ersetzt die ältere Aussage, Analog-/Sensorabstraktion und Sequencer-Anbindung seien vollständig offen: entsprechende APIs sind bereits implementiert. Noch zu verifizieren sind Installation/Testkonfiguration im **vollständigen** Repository sowie die tatsächliche Hardwarefunktion jeder beschriebenen Methode.
+This version replaces outdated statements that the analog/sensor abstraction and sequence integration have yet to be implemented: these APIs are present in the supplied source. Installation and test configuration in the **complete repository**, and the behavior of each method on real hardware, still require verification.

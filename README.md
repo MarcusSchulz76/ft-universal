@@ -8,8 +8,6 @@
 
 USB adapter and Python library for classic fischertechnik Computing models. An Arduino Nano controls the Universal Interface 30520 and handles time-critical hardware operations. Model programs run on a Mac or Raspberry Pi. Docker is optional.
 
-![Dorfmade FT Connect](docs/images/connect-box.jpg)
-
 ## Getting started
 
 - [Project status and test results](docs/PROJECT_STATUS.md)

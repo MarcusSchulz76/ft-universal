@@ -1,0 +1,21 @@
+services:
+  fischertechnik:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: fischertechnik:dev
+    container_name: fischertechnik
+
+    restart: "no"
+
+    environment:
+      TZ: Europe/Berlin
+      PYTHONUNBUFFERED: "1"
+      LOG_LEVEL: INFO
+
+    volumes:
+      - /dev/bus/usb:/dev/bus/usb
+
+    device_cgroup_rules:
+      - 'c 189:* rmw'

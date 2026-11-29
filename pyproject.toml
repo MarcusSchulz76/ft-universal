@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ft-universal"
+version = "0.1.0"
+description = "Python library for classic fischertechnik interfaces"
+requires-python = ">=3.11"
+
+dependencies = [
+    "pyserial",
+    "pyusb"
+]
+
+[project.optional-dependencies]
+monitor = ["nicegui"]
+dev = ["pytest", "mypy"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+log_cli = true
+log_cli_level = "DEBUG"
+log_cli_format = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"

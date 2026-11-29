@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/ft-universal-logo.png" alt="ft-universal logo" width="800px">
+</p>
+
 # Dorfmade FT Connect
 
 **1985 meets 2026** · Development snapshot, 17 November 2026 · DFTP 1.0

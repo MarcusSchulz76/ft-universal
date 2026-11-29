@@ -125,19 +125,6 @@ class DftpUniversalInterface:
         self.stop_all()
         logger.info("Interface stopped")
 
-        def _check_running(self) -> None:
-            error = self._error
-
-            if error is not None:
-                raise RuntimeError("Communication failed") from error
-
-            if (
-                    self._thread is None
-                    or not self._thread.is_alive()
-                    or self._stop_event.is_set()
-            ):
-                raise RuntimeError("Interface not running")
-
     def _check_running(self) -> None:
         error = self._error
 

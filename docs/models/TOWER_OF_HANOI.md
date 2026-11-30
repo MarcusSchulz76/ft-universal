@@ -76,12 +76,12 @@ Manual control is paused while a feedback sequence is running.
 - Three-position teach-in
 - Short-/long-press detection
 - Sequence-based confirmation feedback
+- Disc pickup and release
+- Hanoi solving algorithm
 
 **Planned**
 - Persistent position storage (JSON)
 - Automatic positioning
-- Disc pickup and release
-- Hanoi solving algorithm
 
 ## Software
 
